@@ -29,7 +29,7 @@ class SimpleMemoryCache(BaseCache[str]):
     def __init__(self, **kwargs):
         # Extract maxsize before passing kwargs to base class
         self.maxsize = kwargs.pop('maxsize', None)
-        if "serializer" not in kwargs:
+        if kwargs.get("serializer") is None:
             kwargs["serializer"] = NullSerializer()
         super().__init__(**kwargs)
 

@@ -197,6 +197,15 @@ class TestSimpleMemoryCache:
     def test_default_serializer(self):
         assert isinstance(SimpleMemoryCache().serializer, NullSerializer)
 
+    async def test_explicit_none_serializer_uses_null_serializer(self):
+        value = {"answer": 42}
+        async with SimpleMemoryCache(serializer=None) as cache:
+            assert isinstance(cache.serializer, NullSerializer)
+            await cache.set(Keys.KEY, value)
+            result = await cache.get(Keys.KEY)
+            assert type(result) is dict
+            assert result == value
+
     def test_parse_uri_path(self):
         assert SimpleMemoryCache().parse_uri_path("/1/2/3") == {}
 
