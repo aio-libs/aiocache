@@ -335,6 +335,23 @@ class TestMultiCached:
             -1,
         )
 
+    @pytest.mark.parametrize("cache_read", [True, False])
+    async def test_one_shot_keys(self, cache_read):
+        cache = SimpleMemoryCache()
+        await cache.set("a", "cached")
+        calls = []
+
+        @multi_cached(cache, keys_from_attr="keys")
+        async def fetch(keys):
+            calls.append(keys)
+            return {key: key.upper() for key in keys}
+
+        result = await fetch(iter(["a", "b"]), cache_read=cache_read)
+        assert calls == [["b"] if cache_read else ["a", "b"]]
+        assert result == {"a": "cached" if cache_read else "A", "b": "B"}
+        assert await fetch(keys=iter(["a", "b"])) == result
+        assert len(calls) == 1
+
     async def test_get_from_cache(self, decorator, decorator_call):
         decorator.cache.multi_get.return_value = [1, 2, 3]
 
