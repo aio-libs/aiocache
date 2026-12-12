@@ -2,7 +2,6 @@ import asyncio
 import functools
 import inspect
 import logging
-from collections.abc import Iterator
 
 from aiocache.base import SENTINEL
 from aiocache.lock import RedLock
@@ -280,10 +279,9 @@ class multi_cached:
 
     def get_cache_keys(self, f, args, kwargs):
         args_dict = _get_args_dict(f, args, kwargs)
-        orig_keys = args_dict.get(self.keys_from_attr, []) or []
-        # Matching cache hits to the original keys needs a second pass.
-        if isinstance(orig_keys, Iterator):
-            orig_keys = list(orig_keys)
+        # Even a non-iterator may return the same exhausted iterator twice.
+        keys = args_dict.get(self.keys_from_attr)
+        orig_keys = list(keys) if keys is not None else []
         cache_keys = [self.key_builder(key, f, *args, **kwargs) for key in orig_keys]
 
         args_names = f.__code__.co_varnames[: f.__code__.co_argcount]

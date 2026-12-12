@@ -352,6 +352,25 @@ class TestMultiCached:
         assert await fetch(keys=iter(["a", "b"])) == result
         assert len(calls) == 1
 
+    async def test_one_shot_iterable_with_shared_iterator(self):
+        class Keys:
+            def __init__(self):
+                self.source = iter(["a", "b"])
+
+            def __iter__(self):
+                return self.source
+
+        cache = SimpleMemoryCache()
+        await cache.set("a", "hit")
+
+        @multi_cached(cache, keys_from_attr="keys")
+        async def fetch(keys):
+            assert keys == ["b"]
+            return {"b": "miss"}
+
+        assert await fetch(keys=Keys()) == {"a": "hit", "b": "miss"}
+        assert await cache.multi_get(["a", "b"]) == ["hit", "miss"]
+
     async def test_get_from_cache(self, decorator, decorator_call):
         decorator.cache.multi_get.return_value = [1, 2, 3]
 
