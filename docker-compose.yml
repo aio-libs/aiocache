@@ -11,7 +11,7 @@ services:
     image: kividb/kividb:v1.3.0
     profiles: ["kividb"]
     ports:
-      - "6380:6380"
+      - "127.0.0.1:6380:6380"
     healthcheck:
       test: ["CMD", "kividb", "--ping", "--ping-port", "6380"]
   memcached:
