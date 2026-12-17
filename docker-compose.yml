@@ -4,6 +4,14 @@ services:
     image: valkey/valkey
     ports:
       - "6379:6379"
+  # optional: KiviDB, a Redis-compatible server, on 6380 (its default port).
+  # the valkey-glide client connects to it unchanged.
+  kividb:
+    image: kividb/kividb:v1.3.0
+    ports:
+      - "6380:6380"
+    healthcheck:
+      test: ["CMD", "kividb", "--ping", "--ping-port", "6380"]
   memcached:
     image: memcached
     ports:
