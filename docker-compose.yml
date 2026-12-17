@@ -6,8 +6,10 @@ services:
       - "6379:6379"
   # optional: KiviDB, a Redis-compatible server, on 6380 (its default port).
   # the valkey-glide client connects to it unchanged.
+  # not started by default; run `docker compose --profile kividb up`.
   kividb:
     image: kividb/kividb:v1.3.0
+    profiles: ["kividb"]
     ports:
       - "6380:6380"
     healthcheck:
