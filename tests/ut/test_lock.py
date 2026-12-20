@@ -57,6 +57,14 @@ class TestRedLock:
         mock_base_cache._add.side_effect = ValueError
         assert await lock._acquire() is None
 
+    async def test_wait_for_release_other_process(self, mock_base_cache, lock):
+        mock_base_cache._add.side_effect = ValueError
+        mock_base_cache._exists.side_effect = [True, True, False]
+        with patch("asyncio.sleep", autospec=True):
+            assert await lock._acquire() is None
+        assert mock_base_cache._exists.await_count == 3
+        mock_base_cache._exists.assert_called_with(KEY_LOCK)
+
     async def test_multiple_locks_lock(self, mock_base_cache, lock):
         lock_1 = RedLock(mock_base_cache, Keys.KEY, 20)
         lock_2 = RedLock(mock_base_cache, Keys.KEY, 20)

@@ -86,12 +86,20 @@ class RedLock(Generic[CacheKeyType]):
             await self._wait_for_release()
 
     async def _wait_for_release(self):
-        try:
-            await asyncio.wait_for(RedLock._EVENTS[self.key].wait(), self.lease)
-        except asyncio.TimeoutError:
-            pass
-        except KeyError:  # lock was released when wait_for was rescheduled
-            pass
+        event = RedLock._EVENTS.get(self.key)
+        if event is not None:
+            try:
+                await asyncio.wait_for(event.wait(), self.lease)
+            except asyncio.TimeoutError:
+                pass
+            return
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + self.lease
+        while await self.client._exists(self.key):
+            remaining = deadline - loop.time()
+            if remaining <= 0:
+                break
+            await asyncio.sleep(min(0.05, remaining))
 
     async def __aexit__(self, exc_type, exc_value, traceback):
         await self._release()
