@@ -87,19 +87,18 @@ class RedLock(Generic[CacheKeyType]):
 
     async def _wait_for_release(self):
         event = RedLock._EVENTS.get(self.key)
-        if event is not None:
-            try:
-                await asyncio.wait_for(event.wait(), self.lease)
-            except asyncio.TimeoutError:
-                pass
+        if event is None and self.lease is None:
+            # No lease means no locking, and the other process's key never expires.
             return
-        loop = asyncio.get_running_loop()
-        deadline = loop.time() + self.lease
+        released = event.wait() if event is not None else self._poll_until_released()
+        try:
+            await asyncio.wait_for(released, self.lease)
+        except asyncio.TimeoutError:
+            pass
+
+    async def _poll_until_released(self):
         while await self.client._exists(self.key):
-            remaining = deadline - loop.time()
-            if remaining <= 0:
-                break
-            await asyncio.sleep(min(0.05, remaining))
+            await asyncio.sleep(0.05)
 
     async def __aexit__(self, exc_type, exc_value, traceback):
         await self._release()
