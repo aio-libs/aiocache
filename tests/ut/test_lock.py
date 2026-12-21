@@ -57,6 +57,38 @@ class TestRedLock:
         mock_base_cache._add.side_effect = ValueError
         assert await lock._acquire() is None
 
+    async def test_wait_for_release_other_process(self, mock_base_cache, lock):
+        mock_base_cache._add.side_effect = ValueError
+        mock_base_cache._exists.side_effect = [True, True, False]
+        with patch("asyncio.sleep", autospec=True):
+            assert await lock._acquire() is None
+        assert mock_base_cache._exists.await_count == 3
+        mock_base_cache._exists.assert_called_with(KEY_LOCK)
+
+    async def test_wait_for_release_other_process_stops_at_lease(self, mock_base_cache):
+        lock = RedLock(mock_base_cache, Keys.KEY, 0.12)
+        mock_base_cache._add.side_effect = ValueError
+        mock_base_cache._exists.return_value = True
+        with patch("asyncio.sleep", autospec=True, side_effect=asyncio.sleep) as sleep:
+            assert await asyncio.wait_for(lock._acquire(), 2) is None
+        assert 1 <= sleep.await_count <= 3
+
+    async def test_wait_for_release_slow_exists_stops_at_lease(self, mock_base_cache):
+        lock = RedLock(mock_base_cache, Keys.KEY, 0.05)
+        mock_base_cache._add.side_effect = ValueError
+
+        async def hang(key):
+            await asyncio.Event().wait()
+
+        mock_base_cache._exists.side_effect = hang
+        assert await asyncio.wait_for(lock._acquire(), 2) is None
+
+    async def test_wait_for_release_other_process_no_lease(self, mock_base_cache):
+        lock = RedLock(mock_base_cache, Keys.KEY, None)
+        mock_base_cache._add.side_effect = ValueError
+        mock_base_cache._exists.return_value = True
+        assert await asyncio.wait_for(lock._acquire(), 2) is None
+
     async def test_multiple_locks_lock(self, mock_base_cache, lock):
         lock_1 = RedLock(mock_base_cache, Keys.KEY, 20)
         lock_2 = RedLock(mock_base_cache, Keys.KEY, 20)
