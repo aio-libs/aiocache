@@ -374,6 +374,13 @@ class TestSimpleMemoryCache:
         assert await cache.exists("key2")
         assert len(cache._cache) == 1
 
+    async def test_increment_with_zero_maxsize_returns_value(self):
+        cache = SimpleMemoryCache(maxsize=0)
+
+        assert await cache.increment("key1", 1) == 1
+        assert not await cache.exists("key1")
+        assert len(cache._cache) == 0
+
     async def test_lru_eviction_with_handlers(self):
         cache = SimpleMemoryCache(maxsize=2)
 
