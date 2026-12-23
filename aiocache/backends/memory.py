@@ -29,6 +29,11 @@ class SimpleMemoryCache(BaseCache[str]):
     def __init__(self, **kwargs):
         # Extract maxsize before passing kwargs to base class
         self.maxsize = kwargs.pop('maxsize', None)
+        if self.maxsize is not None:
+            if isinstance(self.maxsize, bool) or not isinstance(self.maxsize, int):
+                raise TypeError("maxsize must be an int or None")
+            if self.maxsize < 0:
+                raise ValueError("maxsize must be non-negative")
         if "serializer" not in kwargs:
             kwargs["serializer"] = NullSerializer()
         super().__init__(**kwargs)
@@ -102,7 +107,9 @@ class SimpleMemoryCache(BaseCache[str]):
             except ValueError:
                 raise TypeError("Value is not an integer") from None
         self._mark_accessed(key)
-        return self._cache[key]
+        value = self._cache[key]
+        self._evict_if_needed()
+        return value
 
     async def _expire(self, key, ttl, _conn=None):
         if key not in self._cache:

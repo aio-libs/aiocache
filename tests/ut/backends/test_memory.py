@@ -354,6 +354,26 @@ class TestSimpleMemoryCache:
         assert await cache.exists("key3")
         assert await cache.get("key1") == 2
 
+    @pytest.mark.parametrize("maxsize", [-1, -100])
+    def test_negative_maxsize_rejected(self, maxsize):
+        with pytest.raises(ValueError, match="maxsize must be non-negative"):
+            SimpleMemoryCache(maxsize=maxsize)
+
+    @pytest.mark.parametrize("maxsize", [1.5, True, "2"])
+    def test_non_int_maxsize_rejected(self, maxsize):
+        with pytest.raises(TypeError, match="maxsize must be an int or None"):
+            SimpleMemoryCache(maxsize=maxsize)
+
+    async def test_increment_new_key_enforces_maxsize(self):
+        cache = SimpleMemoryCache(maxsize=1)
+
+        await cache.set("key1", 1)
+        assert await cache.increment("key2", 1) == 1
+
+        assert not await cache.exists("key1")
+        assert await cache.exists("key2")
+        assert len(cache._cache) == 1
+
     async def test_lru_eviction_with_handlers(self):
         cache = SimpleMemoryCache(maxsize=2)
 
