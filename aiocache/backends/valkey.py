@@ -47,6 +47,8 @@ class ValkeyCache(BaseCache[str]):
         self, config: GlideClientConfiguration, **kwargs
     ):
         self.config = config
+        self.client: Optional[GlideClient] = None
+        self._entering = False
 
         if "serializer" not in kwargs:
             kwargs["serializer"] = JsonSerializer()
@@ -56,11 +58,20 @@ class ValkeyCache(BaseCache[str]):
         super().__init__(**kwargs)
 
     async def __aenter__(self) -> Self:
-        self.client = await GlideClient.create(self.config)
+        if self.client is not None or self._entering:
+            raise RuntimeError("This ValkeyCache is already open")
+        self._entering = True
+        try:
+            client = await GlideClient.create(self.config)
+        finally:
+            self._entering = False
+        self.client = client
         return self
 
     async def __aexit__(self, *args, **kwargs) -> None:
-        await self.client.close()
+        assert self.client is not None  # noqa: S101
+        client, self.client = self.client, None
+        await client.close()
 
     async def _get(self, key, encoding="utf-8", _conn=None):
         value = await self.client.get(key)
@@ -187,6 +198,6 @@ class ValkeyCache(BaseCache[str]):
 
     def __repr__(self):  # pragma: no cover
         return (
-            f"ValkeyCache ({self.client.config.addresses[0].host}"
-            f":{self.client.config.addresses[0].port})"
+            f"ValkeyCache ({self.config.addresses[0].host}"
+            f":{self.config.addresses[0].port})"
         )
