@@ -280,46 +280,15 @@ class TestValkeyCache:
             autospec=True,
             spec_set=True,
             return_value=client,
-        ):
+        ) as mock_create:
             cache = ValkeyCache(config=valkey_config)
             async with cache:
                 with pytest.raises(RuntimeError):
                     async with cache:
                         pass  # pragma: no cover
+            mock_create.assert_awaited_once_with(valkey_config)
             client.close.assert_awaited_once()
-
-    async def test_aenter_after_aexit_reconnects(self, valkey_config):
-        first = create_autospec(GlideClient, spec_set=True, instance=True)
-        second = create_autospec(GlideClient, spec_set=True, instance=True)
-        with patch(
-            "aiocache.backends.valkey.GlideClient.create",
-            autospec=True,
-            spec_set=True,
-            side_effect=[first, second],
-        ):
-            cache = ValkeyCache(config=valkey_config)
-            async with cache:
-                assert cache.client is first
             assert cache.client is None
-
-            async with cache:
-                assert cache.client is second
-            assert cache.client is None
-
-    async def test_aexit_close_failure_keeps_client(self, valkey_config):
-        client = create_autospec(GlideClient, spec_set=True, instance=True)
-        client.close.side_effect = RuntimeError("close failed")
-        with patch(
-            "aiocache.backends.valkey.GlideClient.create",
-            autospec=True,
-            spec_set=True,
-            return_value=client,
-        ):
-            cache = ValkeyCache(config=valkey_config)
-            with pytest.raises(RuntimeError, match="close failed"):
-                async with cache:
-                    assert cache.client is client
-            assert cache.client is client
 
     async def test_aenter_concurrent_raises(self, valkey_config):
         client = create_autospec(GlideClient, spec_set=True, instance=True)
@@ -327,8 +296,9 @@ class TestValkeyCache:
         release = asyncio.Event()
 
         async def slow_create(_config):
-            creating.set()
-            await release.wait()
+            if not creating.is_set():  # pragma: no branch
+                creating.set()
+                await release.wait()
             return client
 
         with patch(
@@ -357,3 +327,53 @@ class TestValkeyCache:
             mock_create.assert_awaited_once_with(valkey_config)
             client.close.assert_awaited_once()
             assert cache.client is None
+
+    async def test_aenter_after_aexit_reconnects(self, valkey_config):
+        first = create_autospec(GlideClient, spec_set=True, instance=True)
+        second = create_autospec(GlideClient, spec_set=True, instance=True)
+        with patch(
+            "aiocache.backends.valkey.GlideClient.create",
+            autospec=True,
+            spec_set=True,
+            side_effect=[first, second],
+        ):
+            cache = ValkeyCache(config=valkey_config)
+            assert repr(cache) == "ValkeyCache (localhost:6379)"
+
+            async with cache:
+                assert cache.client is first
+                assert repr(cache) == "ValkeyCache (localhost:6379)"
+            assert cache.client is None
+            assert repr(cache) == "ValkeyCache (localhost:6379)"
+
+            async with cache:
+                assert cache.client is second
+            assert cache.client is None
+            first.close.assert_awaited_once()
+            second.close.assert_awaited_once()
+
+    @pytest.mark.parametrize(
+        "exc",
+        (RuntimeError("close failed"), asyncio.CancelledError()),
+    )
+    async def test_aexit_close_failure_clears_client(self, valkey_config, exc):
+        first = create_autospec(GlideClient, spec_set=True, instance=True)
+        first.close.side_effect = exc
+        second = create_autospec(GlideClient, spec_set=True, instance=True)
+        with patch(
+            "aiocache.backends.valkey.GlideClient.create",
+            autospec=True,
+            spec_set=True,
+            side_effect=[first, second],
+        ):
+            cache = ValkeyCache(config=valkey_config)
+            with pytest.raises(type(exc)):
+                async with cache:
+                    assert cache.client is first
+            assert cache.client is None
+            first.close.assert_awaited_once()
+
+            async with cache:
+                assert cache.client is second
+            assert cache.client is None
+            second.close.assert_awaited_once()

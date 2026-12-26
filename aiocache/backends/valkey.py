@@ -43,13 +43,11 @@ class ValkeyCache(BaseCache[str]):
 
     NAME = "valkey"
 
-    client: Optional[GlideClient]
-
     def __init__(
         self, config: GlideClientConfiguration, **kwargs
     ):
         self.config = config
-        self.client = None
+        self.client: Optional[GlideClient] = None
         self._entering = False
 
         if "serializer" not in kwargs:
@@ -61,22 +59,19 @@ class ValkeyCache(BaseCache[str]):
 
     async def __aenter__(self) -> Self:
         if self.client is not None or self._entering:
-            raise RuntimeError(
-                "ValkeyCache context is not reentrant. "
-                "Nesting the same instance in multiple 'async with' blocks "
-                "is not supported."
-            )
+            raise RuntimeError("This ValkeyCache is already open")
         self._entering = True
         try:
-            self.client = await GlideClient.create(self.config)
+            client = await GlideClient.create(self.config)
         finally:
             self._entering = False
+        self.client = client
         return self
 
     async def __aexit__(self, *args, **kwargs) -> None:
         assert self.client is not None  # noqa: S101
-        await self.client.close()
-        self.client = None
+        client, self.client = self.client, None
+        await client.close()
 
     async def _get(self, key, encoding="utf-8", _conn=None):
         value = await self.client.get(key)
@@ -203,6 +198,6 @@ class ValkeyCache(BaseCache[str]):
 
     def __repr__(self):  # pragma: no cover
         return (
-            f"ValkeyCache ({self.client.config.addresses[0].host}"
-            f":{self.client.config.addresses[0].port})"
+            f"ValkeyCache ({self.config.addresses[0].host}"
+            f":{self.config.addresses[0].port})"
         )
