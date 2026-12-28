@@ -202,6 +202,7 @@ class multi_cached:
     :param cache: cache instance to use when calling the ``multi_set``/``multi_get`` operations.
     :param keys_from_attr: name of the arg or kwarg in the decorated callable that contains
         an iterable that yields the keys returned by the decorated callable.
+        If a positional-or-keyword argument is omitted, its default supplies the keys.
     :param key_builder: Callable that enables mapping the decorated function's keys to the keys
         used by the cache. Receives a key from the iterable corresponding to
         ``keys_from_attr``, the decorated callable, and the positional and keyword arguments
@@ -282,7 +283,7 @@ class multi_cached:
         orig_keys = args_dict.get(self.keys_from_attr, []) or []
         cache_keys = [self.key_builder(key, f, *args, **kwargs) for key in orig_keys]
 
-        args_names = f.__code__.co_varnames[: f.__code__.co_argcount]
+        args_names = f.__code__.co_varnames[: min(len(args), f.__code__.co_argcount)]
         new_args = list(args)
         keys_index = -1
         if self.keys_from_attr in args_names and self.keys_from_attr not in kwargs:

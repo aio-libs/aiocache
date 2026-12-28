@@ -457,6 +457,18 @@ class TestMultiCached:
 
         assert await decorator.set_in_cache({"a": 1, "b": 2}, stub_dict, (), {}) is None
 
+    async def test_default_keys_with_partial_hit(self):
+        cache = SimpleMemoryCache()
+        await cache.set("a", 1)
+
+        @multi_cached(cache=cache, keys_from_attr="keys")
+        async def fetch(value, keys=("a", "b")):
+            assert keys == ["b"]
+            return {key: value for key in keys}
+
+        assert await fetch(2) == {"a": 1, "b": 2}
+        assert await fetch(3) == {"a": 1, "b": 2}
+
     async def test_decorate(self, mock_cache):
         mock_cache.multi_get.return_value = [None]
 
