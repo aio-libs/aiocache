@@ -36,10 +36,8 @@ class RedLock(Generic[CacheKeyType]):
           delete commands atomically, any client is able to release the
           lock. This is a limitation that can't be fixed without introducing
           race conditions.
-        - Memory implementation is not distributed, it will only apply
-          to the process running. Say you have 4 processes running
-          APIs with aiocache, the locking will apply only per process
-          (still useful to reduce load per process).
+        - Memory locks apply only to callers sharing the same cache
+          instance within a process.
 
     Example usage::
 
@@ -73,6 +71,8 @@ class RedLock(Generic[CacheKeyType]):
         self.key = self.client.build_key(key + "-lock")
         self.lease = lease
         self._value = ""
+        # Independent memory caches can own the same key at the same time.
+        self._events = getattr(client, "_redlock_events", self._EVENTS)
 
     async def __aenter__(self):
         return await self._acquire()
@@ -81,13 +81,13 @@ class RedLock(Generic[CacheKeyType]):
         self._value = str(uuid.uuid4())
         try:
             await self.client._add(self.key, self._value, ttl=self.lease)
-            RedLock._EVENTS[self.key] = asyncio.Event()
+            self._events[self.key] = asyncio.Event()
         except ValueError:
             await self._wait_for_release()
 
     async def _wait_for_release(self):
         try:
-            await asyncio.wait_for(RedLock._EVENTS[self.key].wait(), self.lease)
+            await asyncio.wait_for(self._events[self.key].wait(), self.lease)
         except asyncio.TimeoutError:
             pass
         except KeyError:  # lock was released when wait_for was rescheduled
@@ -99,7 +99,7 @@ class RedLock(Generic[CacheKeyType]):
     async def _release(self):
         removed = await self.client._redlock_release(self.key, self._value)
         if removed:
-            RedLock._EVENTS.pop(self.key).set()
+            self._events.pop(self.key).set()
 
 
 class OptimisticLock(Generic[CacheKeyType]):
