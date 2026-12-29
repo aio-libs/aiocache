@@ -114,6 +114,27 @@ class TestMemcachedCache:
         assert await memcached._multi_get([Keys.KEY, Keys.KEY_1]) == ["value", "random"]
         memcached.client.multi_get.assert_called_with(Keys.KEY, Keys.KEY_1)
 
+    async def test_multi_get_repeated_keys(self, memcached):
+        memcached.client.multi_get.return_value = (b'"value"', None, b"0")
+        keys = ["a", "missing", "a", "b", "missing"]
+        assert await memcached.multi_get(keys) == ["value", None, "value", 0, None]
+        memcached.client.multi_get.assert_awaited_once_with(b"a", b"missing", b"b")
+
+    async def test_multi_get_repeated_keys_without_encoding(self, memcached):
+        memcached.client.multi_get.return_value = (b"\xff", None)
+        values = await memcached._multi_get([b"a", b"a", b"b"], encoding=None)
+        assert values == [b"\xff", b"\xff", None]
+
+    async def test_raw_multi_get(self, memcached):
+        memcached.client.multi_get.return_value = (b"caf\xc3\xa9", None, b"")
+        assert await memcached.raw("multi_get", b"a", b"b", b"c") == ("café", None, "")
+        memcached.client.multi_get.assert_awaited_once_with(b"a", b"b", b"c")
+
+    async def test_raw_multi_get_without_encoding(self, memcached):
+        values = (b"\xff", None)
+        memcached.client.multi_get.return_value = values
+        assert await memcached._raw("multi_get", b"a", b"b", encoding=None) is values
+
     async def test_multi_get_none(self, memcached):
         memcached.client.multi_get.return_value = [b"value", None]
         assert await memcached._multi_get([Keys.KEY, Keys.KEY_1]) == ["value", None]

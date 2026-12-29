@@ -13,6 +13,9 @@ class MemcachedCache(BaseCache[bytes]):
         - serializer: :class:`aiocache.serializers.JsonSerializer`
         - plugins: []
 
+    A ``multi_get`` call fetches each distinct key once and returns one value per
+    requested key, in order, including repeated keys and misses.
+
     Config options are:
 
     :param serializer: obj derived from :class:`aiocache.serializers.BaseSerializer`.
@@ -50,13 +53,14 @@ class MemcachedCache(BaseCache[bytes]):
         return token
 
     async def _multi_get(self, keys, encoding="utf-8", _conn=None):
-        values = []
-        for value in await self.client.multi_get(*keys):
-            if encoding is None or value is None:
-                values.append(value)
-            else:
-                values.append(value.decode(encoding))
-        return values
+        # aiomcache rejects duplicate keys. Fetch each key once, then restore
+        # the original positions, including repeated misses.
+        unique = dict.fromkeys(keys)
+        values = await self._raw("multi_get", *unique, encoding=encoding, _conn=_conn)
+        if len(unique) == len(keys):
+            return list(values)
+        by_key = dict(zip(unique, values))
+        return [by_key[key] for key in keys]
 
     async def _set(self, key, value, ttl=0, _cas_token=None, _conn=None):
         value = value.encode() if isinstance(value, str) else value
@@ -127,9 +131,11 @@ class MemcachedCache(BaseCache[bytes]):
 
     async def _raw(self, command, *args, encoding="utf-8", _conn=None, **kwargs):
         value = await getattr(self.client, command)(*args, **kwargs)
-        if command in {"get", "multi_get"}:
-            if encoding is not None and value is not None:
+        if encoding is not None and value is not None:
+            if command == "get":
                 return value.decode(encoding)
+            if command == "multi_get":
+                return tuple(item.decode(encoding) if item is not None else None for item in value)
         return value
 
     async def _redlock_release(self, key, _):
