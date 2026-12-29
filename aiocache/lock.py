@@ -2,7 +2,6 @@ import asyncio
 import uuid
 from typing import Any, Dict, Generic, Union
 
-from aiocache.backends.memory import SimpleMemoryCache
 from aiocache.base import BaseCache, CacheKeyType
 
 
@@ -73,7 +72,7 @@ class RedLock(Generic[CacheKeyType]):
         self.lease = lease
         self._value = ""
         # Independent memory caches can own the same key at the same time.
-        self._events = client._redlock_events if isinstance(client, SimpleMemoryCache) else self._EVENTS
+        self._events = getattr(client, "_redlock_events", self._EVENTS)
 
     async def __aenter__(self):
         return await self._acquire()

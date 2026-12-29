@@ -27,20 +27,25 @@ class TestRedLock:
     async def test_memory_waiter_wakes_on_its_own_cache_release(self):
         first, second = SimpleMemoryCache(), SimpleMemoryCache()
         waiting = asyncio.Event()
+        entered = asyncio.Event()
 
-        async def contend():
+        async def contend(client):
             waiting.set()
+            async with RedLock(client, "item", 10):
+                entered.set()
+
+        async with first.get_connection() as connection:
             async with RedLock(first, "item", 10):
-                pass
+                waiter = asyncio.create_task(contend(connection))
+                await waiting.wait()
+                async with RedLock(second, "item", 10):
+                    pass
+                # Give a wrongly woken waiter time to enter its lock body.
+                await asyncio.wait({waiter}, timeout=0.05)
+                assert not entered.is_set()
 
-        async with RedLock(first, "item", 10):
-            waiter = asyncio.create_task(contend())
-            await waiting.wait()
-            async with RedLock(second, "item", 10):
-                pass
-            assert not waiter.done()
-
-        await asyncio.wait_for(waiter, timeout=1)
+            await asyncio.wait_for(waiter, timeout=1)
+            assert entered.is_set()
 
     async def test_acquire(self, mock_base_cache, lock):
         await lock._acquire()
