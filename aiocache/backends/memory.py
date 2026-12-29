@@ -35,6 +35,7 @@ class SimpleMemoryCache(BaseCache[str]):
 
         self._cache: OrderedDict[str, object] = OrderedDict()
         self._handlers: dict[str, asyncio.TimerHandle] = {}
+        self._redlock_events: dict[str, asyncio.Event] = {}
 
     def _mark_accessed(self, key: str) -> None:
         """Move key to end to mark as recently used."""
