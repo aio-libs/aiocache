@@ -94,22 +94,20 @@ class TestValkeyCache:
             _conn=valkey.client,
         )
 
-    async def test_cas(self, mocker, valkey):
-        mocker.spy(valkey, "_get")
-        mocker.spy(valkey, "_cas")
-        await valkey._cas(Keys.KEY, "value", "old_value", ttl=10, _conn=valkey.client)
-        valkey._get.assert_called_with(Keys.KEY)
-        assert valkey._cas.spy_return == 0
-
-    async def test_cas_float_ttl(self, mocker, valkey):
-        spy = mocker.spy(valkey, "_get")
-        await valkey._cas(Keys.KEY, "value", "old_value", ttl=0.1, _conn=valkey.client)
-        spy.assert_called_with(Keys.KEY)
-        mocker.stop(spy)
-        mock = mocker.patch.object(valkey, "_get", return_value="old_value")
-        await valkey._cas(Keys.KEY, "value", "old_value", ttl=0.1, _conn=valkey.client)
-        mock.assert_called_once()
-        valkey.client.set.assert_called_with(Keys.KEY, "value", expiry=0.1)
+    @pytest.mark.parametrize(
+        "ttl, expiry", [(None, []), (10, ["EX", "10"]), (0.1, ["PX", "100"])]
+    )
+    @pytest.mark.parametrize("result", [0, 1])
+    async def test_cas(self, valkey, ttl, expiry, result):
+        valkey.client.invoke_script.return_value = result
+        success = await valkey._set(Keys.KEY, "value", ttl=ttl, _cas_token="old_value")
+        assert success is bool(result)
+        valkey.client.invoke_script.assert_awaited_once()
+        kwargs = valkey.client.invoke_script.call_args.kwargs
+        assert kwargs["keys"] == [Keys.KEY]
+        assert kwargs["args"] == ["old_value", "value", *expiry]
+        valkey.client.get.assert_not_called()
+        valkey.client.set.assert_not_called()
 
     async def test_multi_get(self, valkey):
         await valkey._multi_get([Keys.KEY, Keys.KEY_1])

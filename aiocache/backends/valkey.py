@@ -9,6 +9,7 @@ from glide import (
     ExpiryType,
     GlideClient,
     GlideClientConfiguration,
+    Script,
 )
 from glide import RequestError as IncrbyException
 
@@ -22,6 +23,16 @@ else:
 
 
 logger = logging.getLogger(__name__)
+
+_CAS_SCRIPT = Script(
+    """
+    if redis.call('GET', KEYS[1]) ~= ARGV[1] then
+        return 0
+    end
+    redis.call('SET', KEYS[1], unpack(ARGV, 2))
+    return 1
+    """
+)
 
 
 class ValkeyCache(BaseCache[str]):
@@ -88,9 +99,12 @@ class ValkeyCache(BaseCache[str]):
         return await self.client.set(key, value, expiry=ttl) == "OK"
 
     async def _cas(self, key, value, token, ttl=None, _conn=None):
-        if await self._get(key) == token:
-            return await self.client.set(key, value, expiry=ttl) == "OK"
-        return 0
+        # Compare and replace in one operation so another writer cannot slip
+        # between the token check and SET. Keep the same EX/PX options as _set.
+        args = [token, value]
+        if ttl:
+            args.extend(ttl.get_cmd_args())
+        return bool(await self.client.invoke_script(_CAS_SCRIPT, keys=[key], args=args))
 
     async def _multi_set(self, pairs, ttl=None, _conn=None):
         values = dict(pairs)
