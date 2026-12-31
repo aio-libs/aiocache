@@ -270,6 +270,17 @@ class TestValkeyOptimisticLock:
             assert await custom_valkey_cache.get(KEY_LOCK) == lock._token
         await custom_valkey_cache.delete(Keys.KEY, "value")
 
+    async def test_competing_updates_only_one_succeeds(self, valkey_cache, lock):
+        await valkey_cache.set(Keys.KEY, "initial")
+        async with lock, OptimisticLock(valkey_cache, Keys.KEY) as other:
+            results = await asyncio.gather(
+                lock.cas("first"), other.cas("second"), return_exceptions=True
+            )
+
+        assert results.count(True) == 1
+        assert sum(isinstance(result, OptimisticLockError) for result in results) == 1
+        assert await valkey_cache.get(Keys.KEY) == ("first", "second")[results.index(True)]
+
     async def test_check_and_set_with_float_ttl(self, valkey_cache, lock):
         await valkey_cache.set(Keys.KEY, "previous_value")
         async with lock as locked:

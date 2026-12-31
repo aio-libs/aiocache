@@ -31,3 +31,9 @@ OptimisticLock
 
 .. autoclass:: aiocache.lock.OptimisticLock
   :members:
+
+On Valkey, comparing an existing value and replacing it with ``cas()`` runs as
+a single Lua script. The client needs permission to load and execute scripts
+as well as to read and write the key. If two callers read the same value and
+one replaces it with a different value, the other gets an
+:class:`aiocache.lock.OptimisticLockError` when it tries to commit.
